@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Solana Memo Sender</title>
+</head>
+<body>
+    <h2>Solana Memo Sender</h2>
+
+    <button id="connectBtn">Connect Wallet</button>
+    <p id="walletAddress"></p>
+
+    <div>
+        <label>Recipient Address:</label><br>
+        <input id="recipient" size="50"><br><br>
+
+        <label>Amount (SOL):</label><br>
+        <input id="amount" value="0.01"><br><br>
+
+        <label>Memo:</label><br>
+        <input id="memo" size="80"><br><br>
+
+        <button id="sendBtn">Send</button>
+    </div>
+
+    <script type="module">
+
+        import {
+            Connection,
+            PublicKey,
+            SystemProgram,
+            Transaction,
+            LAMPORTS_PER_SOL
+        } from "https://esm.sh/@solana/web3.js";
+
+        import {
+            createMemoInstruction
+        } from "https://esm.sh/@solana/spl-memo";
+
+        const connection = new Connection(
+            "https://api.mainnet-beta.solana.com",
+            "confirmed"
+        );
+
+        let provider;
+
+        document.getElementById("connectBtn").onclick = async () => {
+
+            provider = window.phantom?.solana;
+
+            if (!provider) {
+                alert("Phantom wallet not found.");
+                return;
+            }
+
+            const response = await provider.connect();
+
+            document.getElementById("walletAddress").innerText =
+                response.publicKey.toString();
+        };
+
+        document.getElementById("sendBtn").onclick = async () => {
+
+            const recipient =
+                new PublicKey(
+                    document.getElementById("recipient").value
+                );
+
+            const amount =
+                parseFloat(
+                    document.getElementById("amount").value
+                );
+
+            const memo =
+                document.getElementById("memo").value;
+
+            const tx = new Transaction();
+
+            tx.add(
+                SystemProgram.transfer({
+                    fromPubkey: provider.publicKey,
+                    toPubkey: recipient,
+                    lamports: amount * LAMPORTS_PER_SOL
+                })
+            );
+
+            tx.add(
+                createMemoInstruction(
+                    memo,
+                    [provider.publicKey]
+                )
+            );
+
+            const { blockhash } =
+                await connection.getLatestBlockhash();
+
+            tx.recentBlockhash = blockhash;
+            tx.feePayer = provider.publicKey;
+
+            const signedTx =
+                await provider.signTransaction(tx);
+
+            const signature =
+                await connection.sendRawTransaction(
+                    signedTx.serialize()
+                );
+
+            await connection.confirmTransaction(signature);
+
+            alert(
+                "Transaction sent!\n\nSignature:\n" +
+                signature
+            );
+        };
+
+    </script>
+</body>
+</html>
