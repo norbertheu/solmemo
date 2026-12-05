@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>SOL &amp; USDC Sender</title>
+<style>
+  :root{--bg:#0f1115;--card:#181b22;--line:#2a2f3a;--txt:#e8eaf0;--mute:#8b93a7;--acc:#9945ff;--acc2:#14f195;--bad:#ff5d6c;--ok:#14f195}
+  @media (prefers-color-scheme: light){:root{--bg:#f4f5f8;--card:#fff;--line:#dcdfe6;--txt:#161922;--mute:#5d6578;--bad:#d62839;--ok:#0a9e66}}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--txt);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+  body{padding:max(14px,env(safe-area-inset-top)) 14px max(24px,env(safe-area-inset-bottom))}
+  main{max-width:520px;margin:0 auto;display:grid;gap:14px}
+  h1{font-size:1.25rem;margin:6px 0 0}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+  label{display:block;font-size:.8rem;color:var(--mute);margin:12px 0 4px}
+  input,textarea,select{width:100%;padding:12px;border-radius:10px;border:1px solid var(--line);background:transparent;color:var(--txt);font:inherit;font-size:16px}
+  textarea{min-height:84px;resize:vertical}
+  button{width:100%;padding:13px;border-radius:10px;border:0;background:var(--acc);color:#fff;font:600 1rem inherit;cursor:pointer;margin-top:10px}
+  button.sec{background:transparent;border:1px solid var(--line);color:var(--txt)}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .row{display:flex;gap:8px}.row>*{flex:1}
+  .mute{color:var(--mute);font-size:.85rem}
+  .mono{font-family:ui-monospace,Menlo,monospace;word-break:break-all;font-size:.85rem}
+  .bal{display:flex;justify-content:space-between;font-size:.95rem;padding:4px 0}
+  .tabs{display:flex;gap:8px}.tabs button{margin:0;background:transparent;border:1px solid var(--line);color:var(--txt)}
+  .tabs button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .msg{padding:10px 12px;border-radius:10px;font-size:.9rem;margin-top:10px;word-break:break-word}
+  .msg.err{border:1px solid var(--bad);color:var(--bad)}.msg.ok{border:1px solid var(--ok);color:var(--ok)}.msg.info{border:1px solid var(--line);color:var(--mute)}
+  .warn{border:1px solid #d9a400;color:#d9a400;border-radius:10px;padding:10px 12px;font-size:.85rem;margin-top:10px}
+  a{color:var(--acc2)} @media (prefers-color-scheme: light){a{color:#6a1fd0}}
+  canvas{display:block;margin:10px auto;background:#fff;border-radius:10px;max-width:100%}
+  .hidden{display:none!important}
+  details summary{cursor:pointer;color:var(--mute)}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0}dt{color:var(--mute)}dd{margin:0;word-break:break-all}
+</style>
+</head>
+<body>
+<main>
+  <h1>SOL &amp; USDC Sender <span class="mute">· mainnet</span></h1>
+
+  <!-- CONNECT -->
+  <section class="card" id="connectCard">
+    <div id="disconnected">
+      <div class="mute">Open this page in the <b>Web3 browser inside the CoolWallet app</b>, then tap connect.</div>
+      <div id="injectedList"></div>
+    </div>
+    <div id="connected" class="hidden">
+      <div class="mute">Connected via <span id="walletName"></span></div>
+      <div class="mono" id="addr"></div>
+      <div style="margin-top:8px">
+        <div class="bal"><span>SOL</span><b id="balSol">–</b></div>
+        <div class="bal"><span>USDC</span><b id="balUsdc">–</b></div>
+      </div>
+      <div class="row">
+        <button class="sec" id="btnRefresh">Refresh</button>
+        <button class="sec" id="btnDisc">Disconnect</button>
+      </div>
+    </div>
+    <div id="connMsg"></div>
+  </section>
+
+  <!-- SEND -->
+  <section class="card hidden" id="sendCard">
+    <div class="tabs">
+      <button id="tabSol" class="on">SOL</button>
+      <button id="tabUsdc">USDC</button>
+    </div>
+    <label for="to">Recipient wallet address</label>
+    <input id="to" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Solana address">
+    <label for="amt">Amount (<span id="unit">SOL</span>) <span id="decHint" class="mute">up to 9 decimals</span></label>
+    <input id="amt" inputmode="decimal" placeholder="0.0">
+    <label for="memo">Memo (public &amp; permanent) <span id="memoLen" class="mute"></span></label>
+    <textarea id="memo" placeholder="Optional message recorded on-chain forever"></textarea>
+    <div class="warn">Memos are written to the blockchain in plain text. Anyone can read them and they can never be edited or deleted.</div>
+    <button id="btnReview">Review</button>
+    <div id="sendMsg"></div>
+  </section>
+
+  <!-- REVIEW -->
+  <section class="card hidden" id="reviewCard">
+    <b>Check everything carefully</b>
+    <dl style="margin-top:10px">
+      <dt>From</dt><dd class="mono" id="rvFrom"></dd>
+      <dt>To</dt><dd class="mono" id="rvTo"></dd>
+      <dt>Amount</dt><dd id="rvAmt"></dd>
+      <dt>Memo</dt><dd id="rvMemo"></dd>
+      <dt>Extra</dt><dd id="rvExtra"></dd>
+    </dl>
+    <div class="row">
+      <button class="sec" id="btnBack">Back</button>
+      <button id="btnSend">Confirm &amp; sign</button>
+    </div>
+    <div id="reviewMsg"></div>
+  </section>
+
+  </main>
+
+<script type="module">
+import {
+  Connection, PublicKey, Transaction, TransactionInstruction, SystemProgram
+} from "https://esm.sh/@solana/web3.js@1.95.8";
+/* ---------- constants ---------- */
+const USDC_MINT = new PublicKey("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v");
+const USDC_DECIMALS = 6;
+const TOKEN_PROGRAM = new PublicKey("TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA");
+const ATA_PROGRAM = new PublicKey("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
+const MEMO_PROGRAM = new PublicKey("MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr");
+const MAX_MEMO_BYTES = 500;
+const RPCS = [
+  "https://api.mainnet-beta.solana.com",
+  "https://solana-rpc.publicnode.com",
+  "https://solana.drpc.org"
+];
+
+/* ---------- helpers ---------- */
+const $ = id => document.getElementById(id);
+const show = (id, v = true) => $(id).classList.toggle("hidden", !v);
+const msg = (id, text, kind = "info") => {
+  $(id).innerHTML = text ? `<div class="msg ${kind}">${text}</div>` : "";
+};
+const esc = s => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const store = {
+  get: k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); } catch {} }
+};
+// tries each free public endpoint in turn until one answers
+async function failoverFetch(_url, opts) {
+  let lastErr;
+  for (const url of RPCS) {
+    try {
+      const r = await fetch(url, opts);
+      if (r.ok) return r;
+      lastErr = new Error(`RPC ${url} returned ${r.status}`);
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error("All RPC endpoints failed");
+}
+const conn = () => new Connection(RPCS[0], { commitment: "confirmed", fetch: failoverFetch });
+
+function parseUnits(str, decimals) {
+  const s = str.trim().replace(",", ".");
+  if (!/^\d*\.?\d*$/.test(s) || s === "" || s === ".") throw new Error("Enter a valid amount.");
+  const [i, f = ""] = s.split(".");
+  if (f.length > decimals) throw new Error(`Max ${decimals} decimal places.`);
+  const v = BigInt(i || "0") * 10n ** BigInt(decimals) + BigInt(f.padEnd(decimals, "0") || "0");
+  if (v <= 0n) throw new Error("Amount must be greater than zero.");
+  return v;
+}
+function fmtUnits(v, decimals) {
+  const s = v.toString().padStart(decimals + 1, "0");
+  const i = s.slice(0, -decimals), f = s.slice(-decimals).replace(/0+$/, "");
+  return f ? `${i}.${f}` : i;
+}
+const b64 = {
+  enc: u8 => btoa(String.fromCharCode(...u8)),
+  dec: s => Uint8Array.from(atob(s), c => c.charCodeAt(0))
+};
+const findAta = (owner) => PublicKey.findProgramAddressSync(
+  [owner.toBuffer(), TOKEN_PROGRAM.toBuffer(), USDC_MINT.toBuffer()], ATA_PROGRAM)[0];
+
+/* ---------- state ---------- */
+let signer = null;      // { name, address:PublicKey, sign(tx)->Promise<Uint8Array>, disconnect() }
+let mode = "SOL";
+let pending = null;     // prepared send
+
+/* ---------- injected wallets (Wallet Standard + legacy window.solana) ---------- */
+const wsWallets = [];
+function renderInjected() {
+  const box = $("injectedList");
+  const entries = [];
+  for (const w of wsWallets) {
+    if (w.features?.["standard:connect"] && w.features?.["solana:signTransaction"]) {
+      entries.push({ name: w.name, connect: () => connectStandard(w) });
+    }
+  }
+  if (!entries.length) {
+    entries.push({ name: "in-app / browser wallet", connect: async () => {
+      const p = findLegacy();
+      if (!p) throw new Error("No wallet provider found in this browser. Open this page inside the CoolWallet app's Web3 browser, or use WalletConnect. Detected: " + diag());
+      await connectLegacy(p);
+    } });
+  }
+  const key = entries.map(e => e.name).join("|");
+  if (box.dataset.key === key) return; // avoid rebuilding buttons under the user's finger
+  box.dataset.key = key; box.innerHTML = "";
+  for (const e of entries) {
+    const b = document.createElement("button");
+    b.textContent = `Connect ${e.name}`;
+    b.onclick = async () => { try { await e.connect(); } catch (err) { msg("connMsg", esc(err.message || String(err)), "err"); } };
+    box.appendChild(b);
+  }
+}
+const findLegacy = () => window.phantom?.solana || window.solana || window.coolwallet?.solana || window.solflare || null;
+const diag = () => ["phantom", "solana", "coolwallet", "solflare", "ethereum"].filter(k => window[k]).join(", ") || "none";
+setInterval(renderInjected, 1500); // providers can be injected after page load
+(function initWalletStandard() {
+  const api = { register: (...ws) => { wsWallets.push(...ws); renderInjected(); return () => {}; } };
+  window.addEventListener("wallet-standard:register-wallet", e => { try { e.detail(api); } catch {} });
+  try { window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api })); } catch {}
+  window.addEventListener("load", renderInjected);
+})();
+
+async function connectStandard(w) {
+  const { accounts } = await w.features["standard:connect"].connect();
+  const account = accounts.find(a => a.features?.includes("solana:signTransaction")) || accounts[0];
+  if (!account) throw new Error("No account returned.");
+  setSigner({
+    name: w.name,
+    address: new PublicKey(account.address),
+    async sign(tx) {
+      const bytes = tx.serialize({ requireAllSignatures: false, verifySignatures: false });
+      const [{ signedTransaction }] = await w.features["solana:signTransaction"]
+        .signTransaction({ account, transaction: bytes, chain: "solana:mainnet" });
+      return signedTransaction;
+    },
+    async disconnect() { try { await w.features["standard:disconnect"]?.disconnect(); } catch {} }
+  });
+}
+async function connectLegacy(p) {
+  const r = await p.connect();
+  const pk = new PublicKey((r?.publicKey || p.publicKey).toString());
+  setSigner({
+    name: "browser wallet",
+    address: pk,
+    sign: typeof p.signTransaction === "function" ? async (tx) => {
+      const signed = await p.signTransaction(tx);
+      return signed.serialize();
+    } : null,
+    signAndSend: typeof p.signAndSendTransaction === "function" ? async (tx) => {
+      const r = await p.signAndSendTransaction(tx);
+      return typeof r === "string" ? r : r.signature;
+    } : null,
+    async disconnect() { try { await p.disconnect?.(); } catch {} }
+  });
+}
+
+/* ---------- connected UI ---------- */
+function setSigner(s) {
+  signer = s;
+  $("walletName").textContent = s.name;
+  $("addr").textContent = s.address.toBase58();
+  show("disconnected", false); show("connected"); show("sendCard");
+  msg("connMsg", "");
+  refreshBalances();
+}
+$("btnDisc").onclick = async () => {
+  await signer?.disconnect();
+  signer = null; pending = null;
+  show("connected", false); show("disconnected"); show("sendCard", false); show("reviewCard", false);
+  $("balSol").textContent = $("balUsdc").textContent = "–";
+};
+async function refreshBalances() {
+  if (!signer) return;
+  try {
+    const c = conn();
+    const lam = await c.getBalance(signer.address);
+    $("balSol").textContent = fmtUnits(BigInt(lam), 9);
+    try {
+      const r = await c.getTokenAccountBalance(findAta(signer.address));
+      $("balUsdc").textContent = r.value.uiAmountString;
+    } catch { $("balUsdc").textContent = "0"; }
+  } catch (e) { msg("connMsg", "Could not load balances: " + esc(e.message), "err"); }
+}
+$("btnRefresh").onclick = refreshBalances;
+
+/* ---------- send form ---------- */
+function setMode(m) {
+  mode = m;
+  $("tabSol").classList.toggle("on", m === "SOL");
+  $("tabUsdc").classList.toggle("on", m === "USDC");
+  $("unit").textContent = m; $("decHint").textContent = `up to ${m === "SOL" ? 9 : USDC_DECIMALS} decimals`;
+}
+$("tabSol").onclick = () => setMode("SOL");
+$("tabUsdc").onclick = () => setMode("USDC");
+$("memo").addEventListener("input", () => {
+  const n = new TextEncoder().encode($("memo").value).length;
+  $("memoLen").textContent = `${n}/${MAX_MEMO_BYTES} bytes`;
+});
+
+async function buildTx() {
+  const from = signer.address;
+  let to;
+  try { to = new PublicKey($("to").value.trim()); } catch { throw new Error("Invalid recipient address."); }
+  const memoText = $("memo").value;
+  const memoBytes = new TextEncoder().encode(memoText);
+  if (memoBytes.length > MAX_MEMO_BYTES) throw new Error(`Memo too long (${memoBytes.length}/${MAX_MEMO_BYTES} bytes).`);
+  const c = conn();
+  const tx = new Transaction();
+  tx.feePayer = from;
+  let extra = [];
+  let amountText;
+
+  if (mode === "SOL") {
+    const lamports = parseUnits($("amt").value, 9);
+    const bal = BigInt(await c.getBalance(from));
+    if (bal < lamports + 5000n) throw new Error("Insufficient SOL balance (amount + fee).");
+    tx.add(SystemProgram.transfer({ fromPubkey: from, toPubkey: to, lamports }));
+    amountText = `${fmtUnits(lamports, 9)} SOL`;
+    const toInfo = await c.getAccountInfo(to);
+    if (!toInfo && lamports < 890880n) extra.push("Recipient account does not exist yet; amounts under 0.00089088 SOL will fail (rent minimum).");
+  } else {
+    const amount = parseUnits($("amt").value, USDC_DECIMALS);
+    const srcAta = findAta(from), dstAta = findAta(to);
+    let srcBal;
+    try { srcBal = BigInt((await c.getTokenAccountBalance(srcAta)).value.amount); } catch { srcBal = 0n; }
+    if (srcBal < amount) throw new Error("Insufficient USDC balance.");
+    if (!PublicKey.isOnCurve(to.toBytes())) extra.push("Recipient is not a normal wallet address (it's off-curve, e.g. a program account). Make sure this is intended.");
+    const dstInfo = await c.getAccountInfo(dstAta);
+    if (!dstInfo) {
+      tx.add(new TransactionInstruction({
+        programId: ATA_PROGRAM,
+        keys: [
+          { pubkey: from, isSigner: true, isWritable: true },
+          { pubkey: dstAta, isSigner: false, isWritable: true },
+          { pubkey: to, isSigner: false, isWritable: false },
+          { pubkey: USDC_MINT, isSigner: false, isWritable: false },
+          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+          { pubkey: TOKEN_PROGRAM, isSigner: false, isWritable: false }
+        ],
+        data: new Uint8Array([1]) // CreateIdempotent
+      }));
+      extra.push("Recipient has no USDC account yet. You'll pay ~0.00204 SOL to create it.");
+      const lam = BigInt(await c.getBalance(from));
+      if (lam < 2_100_000n) throw new Error("Not enough SOL to create the recipient's USDC account (~0.0021 SOL).");
+    }
+    const data = new Uint8Array(10);
+    const dv = new DataView(data.buffer);
+    dv.setUint8(0, 12);                     // TransferChecked
+    dv.setBigUint64(1, amount, true);
+    dv.setUint8(9, USDC_DECIMALS);
+    tx.add(new TransactionInstruction({
+      programId: TOKEN_PROGRAM,
+      keys: [
+        { pubkey: srcAta, isSigner: false, isWritable: true },
+        { pubkey: USDC_MINT, isSigner: false, isWritable: false },
+        { pubkey: dstAta, isSigner: false, isWritable: true },
+        { pubkey: from, isSigner: true, isWritable: false }
+      ],
+      data
+    }));
+    amountText = `${fmtUnits(amount, USDC_DECIMALS)} USDC`;
+  }
+
+  if (memoBytes.length) {
+    tx.add(new TransactionInstruction({
+      programId: MEMO_PROGRAM,
+      keys: [{ pubkey: from, isSigner: true, isWritable: false }], // signer-verified memo
+      data: memoBytes
+    }));
+  }
+  if (from.equals(to)) extra.push("Recipient is your own address.");
+  return { tx, to, amountText, memoText, extra };
+}
+
+$("btnReview").onclick = async () => {
+  msg("sendMsg", "");
+  $("btnReview").disabled = true;
+  try {
+    pending = await buildTx();
+    $("rvFrom").textContent = signer.address.toBase58();
+    $("rvTo").textContent = pending.to.toBase58();
+    $("rvAmt").textContent = pending.amountText;
+    $("rvMemo").textContent = pending.memoText || "(none)";
+    $("rvExtra").innerHTML = pending.extra.length ? pending.extra.map(esc).join("<br>") : "–";
+    msg("reviewMsg", "");
+    show("sendCard", false); show("reviewCard");
+  } catch (e) {
+    msg("sendMsg", esc(e.message || String(e)), "err");
+  } finally { $("btnReview").disabled = false; }
+};
+$("btnBack").onclick = () => { show("reviewCard", false); show("sendCard"); };
+
+$("btnSend").onclick = async () => {
+  if (!pending) return;
+  $("btnSend").disabled = true; $("btnBack").disabled = true;
+  try {
+    const c = conn();
+    const { tx } = pending;
+    // fetch blockhash as late as possible (hardware wallet approval takes time)
+    const { blockhash, lastValidBlockHeight } = await c.getLatestBlockhash("confirmed");
+    tx.recentBlockhash = blockhash;
+    msg("reviewMsg", "Approve and sign on your CoolWallet (tap the card to your phone)…", "info");
+    let sig;
+    if (signer.sign) {
+      try {
+        const signedBytes = await signer.sign(tx);
+        msg("reviewMsg", "Sending…", "info");
+        sig = await c.sendRawTransaction(signedBytes, { skipPreflight: false, maxRetries: 3 });
+      } catch (e) {
+        if (!signer.signAndSend || !/not (supported|implemented|a function)|unsupported|unknown method/i.test(e?.message || "")) throw e;
+        sig = await signer.signAndSend(tx);
+      }
+    } else if (signer.signAndSend) {
+      sig = await signer.signAndSend(tx);
+    } else throw new Error("This wallet can neither sign nor send transactions.");
+    msg("reviewMsg", `Submitted. Confirming…<br><span class="mono">${sig}</span>`, "info");
+    const res = await c.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
+    if (res.value.err) throw new Error("Transaction failed on-chain: " + JSON.stringify(res.value.err));
+    msg("reviewMsg", `Confirmed ✔<br><a href="https://solscan.io/tx/${sig}" target="_blank" rel="noopener">View on Solscan</a> · <a href="https://explorer.solana.com/tx/${sig}" target="_blank" rel="noopener">Solana Explorer</a>`, "ok");
+    pending = null;
+    $("to").value = ""; $("amt").value = ""; $("memo").value = ""; $("memoLen").textContent = "";
+    refreshBalances();
+    $("btnBack").textContent = "Done";
+  } catch (e) {
+    let m = e?.message || String(e);
+    if (/block ?height exceeded|expired/i.test(m)) m += " — signing took too long. Go back and try again.";
+    msg("reviewMsg", esc(m), "err");
+  } finally { $("btnSend").disabled = false; $("btnBack").disabled = false; }
+};
+</script>
+<script>
+  // shows a message if the main module (or its CDN import) fails to load
+  (function () {
+    function fail(m) { var e = document.getElementById("connMsg"); if (e) e.innerHTML = '<div class="msg err">Page failed to load: ' + String(m).replace(/</g, "&lt;") + '</div>'; }
+    var m = document.querySelector('script[type="module"]');
+    if (m) m.addEventListener("error", function () { fail("could not download a script from esm.sh (network blocked or old browser)."); });
+    window.addEventListener("error", function (ev) { fail(ev.message); });
+    window.addEventListener("unhandledrejection", function (ev) { fail(ev.reason && ev.reason.message || ev.reason); });
+  })();
+</script>
+</body>
+</html>
